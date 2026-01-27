@@ -3,63 +3,242 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Gesture Cam (localhost)</title>
+  <title>Gesture Cam</title>
+  <meta name="theme-color" content="#0b1220" />
   <style>
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 18px; }
-    .wrap { display: grid; grid-template-columns: 1fr 360px; gap: 16px; align-items: start; }
-    .card { border: 1px solid #ddd; border-radius: 10px; padding: 12px; }
-    .videoBox { position: relative; width: 100%; max-width: 920px; }
-    video, canvas { width: 100%; border-radius: 10px; }
-    canvas { position: absolute; left: 0; top: 0; }
-    .status { margin-top: 8px; font-size: 14px; color: #333; }
-    .imgBox img { width: 100%; border-radius: 10px; border: 1px solid #eee; }
-    .small { font-size: 12px; color: #666; line-height: 1.35; }
-    button { padding: 10px 14px; border-radius: 10px; border: 1px solid #ddd; background: #fff; cursor: pointer; }
-    button:hover { background: #f7f7f7; }
-    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-    .badge { display:inline-block; padding: 4px 8px; border-radius: 999px; background:#f2f2f2; font-size:12px; }
+    :root{
+      --bg0:#060a12; --bg1:#0b1220;
+      --stroke: rgba(255,255,255,.12);
+      --text: rgba(255,255,255,.92); --muted: rgba(255,255,255,.62);
+      --accent: #7c5cff; --accent2:#2de2e6;
+      --ok:#33d17a; --warn:#ffcc00; --bad:#ff4d4d;
+      --shadow: 0 18px 60px rgba(0,0,0,.45);
+      --r: 18px;
+    }
+    *{ box-sizing:border-box; }
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(1200px 900px at 10% 10%, rgba(124,92,255,.25), transparent 60%),
+        radial-gradient(900px 700px at 90% 20%, rgba(45,226,230,.18), transparent 55%),
+        radial-gradient(1000px 700px at 30% 95%, rgba(51,209,122,.14), transparent 55%),
+        linear-gradient(180deg, var(--bg0), var(--bg1));
+    }
+    .container{ max-width: 1120px; margin: 0 auto; padding: 20px 18px 34px; }
+    header{ display:flex; gap:14px; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; padding: 8px 2px 14px; }
+    h1{ font-size: clamp(22px, 2.2vw, 30px); margin:0; letter-spacing:.2px; }
+    .subtitle{ color: var(--muted); font-size: 13px; line-height: 1.35; max-width: 720px; margin-top:6px; }
+    .chips{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+    .chip{
+      padding: 7px 10px; border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.04);
+      color: var(--muted); font-size: 12px;
+      backdrop-filter: blur(8px);
+      display:flex; gap:8px; align-items:center;
+    }
+    .dot{ width:8px; height:8px; border-radius:50%; background: rgba(255,255,255,.25); }
+    .dot.ok{ background: var(--ok); } .dot.warn{ background: var(--warn); } .dot.bad{ background: var(--bad); }
+
+    .grid{ display:grid; grid-template-columns: 1.8fr 1fr; gap: 14px; align-items:start; }
+    @media (max-width: 920px){ .grid{ grid-template-columns: 1fr; } }
+
+    .card{
+      border: 1px solid var(--stroke);
+      background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.04));
+      border-radius: var(--r);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+    }
+    .cardHeader{
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      padding: 14px 14px 12px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      background: rgba(0,0,0,.12);
+    }
+    .cardTitle{ font-weight: 650; letter-spacing:.2px; font-size: 14px; display:flex; gap:10px; align-items:center; }
+    .pill{ font-size: 11px; padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: rgba(255,255,255,.72); }
+    .content{ padding: 14px; }
+
+    .controls{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+    .btnRow{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    button{
+      appearance:none; border: 1px solid rgba(255,255,255,.14);
+      background: rgba(255,255,255,.06); color: var(--text);
+      padding: 10px 12px; border-radius: 14px;
+      cursor:pointer; font-weight: 600; font-size: 13px;
+      transition: transform .08s ease, background .15s ease, border-color .15s ease, opacity .15s ease;
+      backdrop-filter: blur(10px);
+    }
+    button:hover{ background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.22); }
+    button:active{ transform: translateY(1px); }
+    button[disabled]{ opacity: .55; cursor:not-allowed; }
+    .primary{ background: linear-gradient(90deg, rgba(124,92,255,.70), rgba(45,226,230,.42)); border-color: rgba(124,92,255,.55); }
+    .primary:hover{ background: linear-gradient(90deg, rgba(124,92,255,.82), rgba(45,226,230,.50)); }
+    .danger{ background: rgba(255,77,77,.14); border-color: rgba(255,77,77,.35); }
+    .danger:hover{ background: rgba(255,77,77,.22); }
+
+    select{
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(255,255,255,.05);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 13px;
+      outline:none;
+      min-width: 220px;
+    }
+    label{ color: var(--muted); font-size: 12px; }
+    .field{ display:flex; flex-direction:column; gap:6px; min-width: 240px; }
+
+    .videoWrap{
+      position:relative;
+      border-radius: 16px;
+      overflow:hidden;
+      border: 1px solid rgba(255,255,255,.10);
+      background: rgba(0,0,0,.25);
+    }
+    video{ width:100%; display:block; transform: scaleX(-1); background: rgba(0,0,0,.35); }
+    canvas{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+
+    .hint{ margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+    .legend{ display:flex; flex-wrap:wrap; gap:8px; margin-top: 10px; }
+    .tag{ border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); border-radius: 999px; padding: 6px 10px; font-size: 12px; color: rgba(255,255,255,.80); display:flex; gap:8px; align-items:center; }
+    .tag b{ color: rgba(255,255,255,.92); font-weight:700; }
+    .mono{ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+
+    .gestureImg{ width:100%; border-radius: 16px; border: 1px solid rgba(255,255,255,.10); background: rgba(0,0,0,.25); aspect-ratio: 3 / 2; object-fit: cover; }
+    .kpi{ display:grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .kpiItem{ border: 1px solid rgba(255,255,255,.10); background: rgba(255,255,255,.05); border-radius: 16px; padding: 10px 12px; }
+    .kpiLabel{ color: var(--muted); font-size: 11px; }
+    .kpiValue{ margin-top: 4px; font-weight: 750; letter-spacing:.2px; }
+
+    .toast{
+      position: fixed; left: 18px; right: 18px; bottom: 18px;
+      max-width: 760px; margin: 0 auto;
+      padding: 12px 14px; border-radius: 16px;
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(0,0,0,.55);
+      backdrop-filter: blur(12px);
+      color: rgba(255,255,255,.90);
+      display:none;
+      box-shadow: var(--shadow);
+      font-size: 13px; line-height: 1.35;
+    }
+    .toast.show{ display:block; }
+    .toast .row{ display:flex; gap:10px; align-items:flex-start; justify-content:space-between; }
+    .toast .x{ border: none; background: transparent; color: rgba(255,255,255,.80); font-size: 18px; padding: 0 6px; cursor:pointer; }
+
+    footer{ margin-top: 16px; color: rgba(255,255,255,.45); font-size: 12px; padding: 6px 2px; }
   </style>
 </head>
 <body>
-  <h2>Жесты с камеры (localhost)</h2>
-
-  <div class="row">
-    <button id="startBtn">Включить камеру</button>
-    <button id="stopBtn" disabled>Остановить</button>
-    <span class="badge" id="shownBadge">Показано: UNKNOWN</span>
-    <span class="badge" id="rawBadge">Распознано: UNKNOWN</span>
-  </div>
-
-  <div class="wrap" style="margin-top:14px;">
-    <div class="card">
-      <div class="videoBox">
-        <video id="video" playsinline autoplay muted></video>
-        <canvas id="canvas"></canvas>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Gesture Cam</h1>
+        <div class="subtitle">
+          Покажи жест рукой в кадре — справа появится картинка. Работает в браузере через <span class="mono">MediaPipe Hands</span>.
+        </div>
       </div>
-      <div class="status" id="status">Нажми “Включить камеру”.</div>
-      <div class="small" style="margin-top:8px;">
-        Поддерживаемые жесты: <b>PALM</b> (ладонь), <b>FIST</b> (кулак), <b>THUMBS_UP</b> (👍), <b>PEACE</b> (✌️).<br/>
-        Если не распознало — покажет <b>UNKNOWN</b>.
+      <div class="chips">
+        <div class="chip"><span class="dot warn" id="dotPerm"></span><span>Камера: <span class="mono" id="permText">не запущена</span></span></div>
+        <div class="chip"><span class="dot ok"></span><span>Secure: <span class="mono">HTTPS</span></span></div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="cardHeader">
+          <div class="cardTitle">Камера <span class="pill" id="fpsPill">— fps</span></div>
+          <div class="pill">PALM · FIST · THUMBS_UP · PEACE</div>
+        </div>
+        <div class="content">
+          <div class="controls">
+            <div class="btnRow">
+              <button class="primary" id="startBtn">Включить</button>
+              <button class="danger" id="stopBtn" disabled>Остановить</button>
+            </div>
+
+            <div class="field">
+              <label for="cameraSelect">Устройство камеры</label>
+              <select id="cameraSelect" disabled>
+                <option>Сначала включи камеру…</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="height:12px;"></div>
+
+          <div class="videoWrap">
+            <video id="video" playsinline autoplay muted></video>
+            <canvas id="overlay"></canvas>
+          </div>
+
+          <div class="hint" id="status">
+            Нажми «Включить». Если спросит — разреши доступ к камере.
+          </div>
+
+          <div class="legend">
+            <span class="tag">🖐️ <b>PALM</b> <span class="mono">ладонь</span></span>
+            <span class="tag">✊ <b>FIST</b> <span class="mono">кулак</span></span>
+            <span class="tag">👍 <b>THUMBS_UP</b></span>
+            <span class="tag">✌️ <b>PEACE</b></span>
+            <span class="tag">❓ <b>UNKNOWN</b></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cardHeader">
+          <div class="cardTitle">Результат</div>
+          <div class="pill" id="shownBadge">Показано: UNKNOWN</div>
+        </div>
+        <div class="content">
+          <img class="gestureImg" id="gestureImage" src="images/unknown.png" alt="gesture" />
+
+          <div class="kpi">
+            <div class="kpiItem">
+              <div class="kpiLabel">Распознано сейчас</div>
+              <div class="kpiValue mono" id="rawBadge">UNKNOWN</div>
+            </div>
+            <div class="kpiItem">
+              <div class="kpiLabel">Показано (стабильно)</div>
+              <div class="kpiValue mono" id="stableBadge">UNKNOWN</div>
+            </div>
+          </div>
+
+          <div class="hint" style="margin-top:12px;">
+            Замени картинки в <span class="mono">/images</span>:
+            <span class="mono">palm.png</span>, <span class="mono">fist.png</span>, <span class="mono">thumbs_up.png</span>, <span class="mono">peace.png</span>, <span class="mono">unknown.png</span>.
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="card imgBox">
-      <div style="font-weight:600; margin-bottom:8px;">Картинка жеста</div>
-      <img id="gestureImage" src="images/unknown.png" alt="gesture" />
-      <div class="small" style="margin-top:10px;">
-        Файлы: images/palm.png, images/fist.png, images/thumbs_up.png, images/peace.png, images/unknown.png
-      </div>
+    <footer>
+      Совет: держи руку на расстоянии и показывай жест 1–2 секунды — так меньше “дергается”.
+    </footer>
+  </div>
+
+  <div class="toast" id="toast">
+    <div class="row">
+      <div id="toastText">—</div>
+      <button class="x" id="toastClose" aria-label="close">×</button>
     </div>
   </div>
 
-  <!-- MediaPipe Hands (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
 
   <script>
     const video = document.getElementById('video');
-    const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
+    const overlay = document.getElementById('overlay');
+    const ctx = overlay.getContext('2d');
 
     const startBtn = document.getElementById('startBtn');
     const stopBtn  = document.getElementById('stopBtn');
@@ -67,7 +246,26 @@
     const imgEl    = document.getElementById('gestureImage');
 
     const rawBadge   = document.getElementById('rawBadge');
+    const stableBadge = document.getElementById('stableBadge');
     const shownBadge = document.getElementById('shownBadge');
+    const cameraSelect = document.getElementById('cameraSelect');
+
+    const dotPerm = document.getElementById('dotPerm');
+    const permText = document.getElementById('permText');
+    const fpsPill = document.getElementById('fpsPill');
+
+    const toast = document.getElementById('toast');
+    const toastText = document.getElementById('toastText');
+    const toastClose = document.getElementById('toastClose');
+
+    function setStatus(t){ statusEl.textContent = t; }
+    function showToast(t){
+      toastText.textContent = t;
+      toast.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(()=> toast.classList.remove('show'), 5200);
+    }
+    toastClose.addEventListener('click', ()=> toast.classList.remove('show'));
 
     const GESTURE_TO_SRC = {
       PALM: "images/palm.png",
@@ -77,7 +275,6 @@
       UNKNOWN: "images/unknown.png"
     };
 
-    // "Анти-дребезг": меняем картинку только если жест держится N кадров подряд
     const STABLE_FRAMES_REQUIRED = 6;
     let lastRaw = "UNKNOWN";
     let stableCount = 0;
@@ -86,23 +283,16 @@
     let stream = null;
     let rafId = null;
 
-    function setStatus(text) { statusEl.textContent = text; }
+    let fpsLastT = performance.now();
+    let fpsFrames = 0;
 
-    function fingerExtended(lm, tip, pip) {
-      // для указательного/среднего/безымянного/мизинца: tip выше pip => разогнут
-      return lm[tip].y < lm[pip].y;
-    }
-
-    function thumbExtended(lm, handedness) {
-      // большой палец: сравним X
+    function fingerExtended(lm, tip, pip){ return lm[tip].y < lm[pip].y; }
+    function thumbExtended(lm, handedness){
       const tip = lm[4], ip = lm[3];
-      if (handedness === "Right") return tip.x > ip.x;
-      return tip.x < ip.x; // Left
+      return handedness === "Right" ? (tip.x > ip.x) : (tip.x < ip.x);
     }
 
-    function classifyGesture(landmarks, handedness) {
-      const lm = landmarks;
-
+    function classifyGesture(lm, handedness){
       const isThumb  = thumbExtended(lm, handedness);
       const isIndex  = fingerExtended(lm, 8, 6);
       const isMiddle = fingerExtended(lm, 12, 10);
@@ -110,33 +300,103 @@
       const isPinky  = fingerExtended(lm, 20, 18);
 
       const fingers = [isThumb, isIndex, isMiddle, isRing, isPinky];
-
       if (fingers.every(Boolean)) return "PALM";
       if (fingers.every(v => !v)) return "FIST";
-
       if (isThumb && !isIndex && !isMiddle && !isRing && !isPinky) return "THUMBS_UP";
       if (!isThumb && isIndex && isMiddle && !isRing && !isPinky) return "PEACE";
-
       return "UNKNOWN";
     }
 
-    function updateDebounce(rawGesture) {
+    function updateDebounce(rawGesture){
       if (rawGesture === lastRaw) stableCount++;
       else { lastRaw = rawGesture; stableCount = 1; }
 
       if (stableCount >= STABLE_FRAMES_REQUIRED) shown = rawGesture;
 
-      rawBadge.textContent = `Распознано: ${rawGesture}`;
+      rawBadge.textContent = rawGesture;
+      stableBadge.textContent = shown;
       shownBadge.textContent = `Показано: ${shown}`;
 
       const src = GESTURE_TO_SRC[shown] || GESTURE_TO_SRC.UNKNOWN;
       if (imgEl.getAttribute("src") !== src) imgEl.setAttribute("src", src);
     }
 
-    const hands = new Hands({
-      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-    });
+    async function listCameras(){
+      try{
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const cams = devices.filter(d => d.kind === 'videoinput');
 
+        cameraSelect.innerHTML = "";
+        if (cams.length === 0){
+          cameraSelect.disabled = true;
+          cameraSelect.innerHTML = "<option>Камера не найдена</option>";
+          return;
+        }
+
+        for (const cam of cams){
+          const opt = document.createElement('option');
+          opt.value = cam.deviceId;
+          opt.textContent = cam.label || `Camera ${cameraSelect.length + 1}`;
+          cameraSelect.appendChild(opt);
+        }
+        cameraSelect.disabled = false;
+      } catch(e){
+        cameraSelect.disabled = true;
+      }
+    }
+
+    async function startStream(deviceId=null){
+      if (stream) stream.getTracks().forEach(t => t.stop());
+
+      const constraints = {
+        video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "user" },
+        audio: false
+      };
+
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = stream;
+      await video.play();
+
+      await listCameras();
+
+      const track = stream.getVideoTracks()[0];
+      const settings = track.getSettings ? track.getSettings() : {};
+      if (settings.deviceId && cameraSelect && !cameraSelect.value){
+        cameraSelect.value = settings.deviceId;
+      }
+
+      dotPerm.className = "dot ok";
+      permText.textContent = "разрешено";
+    }
+
+    function stopAll(){
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      stream = null;
+      video.srcObject = null;
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      cameraSelect.disabled = true;
+
+      shown = "UNKNOWN"; lastRaw = "UNKNOWN"; stableCount = 0;
+      imgEl.src = GESTURE_TO_SRC.UNKNOWN;
+
+      rawBadge.textContent = "UNKNOWN";
+      stableBadge.textContent = "UNKNOWN";
+      shownBadge.textContent = "Показано: UNKNOWN";
+
+      dotPerm.className = "dot warn";
+      permText.textContent = "не запущена";
+      fpsPill.textContent = "— fps";
+
+      setStatus("Остановлено.");
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+    }
+
+    const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
     hands.setOptions({
       maxNumHands: 1,
       modelComplexity: 1,
@@ -145,29 +405,33 @@
     });
 
     hands.onResults((results) => {
-      // Подгоняем canvas под video
-      const vw = video.videoWidth, vh = video.videoHeight;
-      if (vw && vh) {
-        canvas.width = vw;
-        canvas.height = vh;
+      fpsFrames++;
+      const now = performance.now();
+      if (now - fpsLastT > 1000){
+        const fps = Math.round((fpsFrames * 1000) / (now - fpsLastT));
+        fpsPill.textContent = `${fps} fps`;
+        fpsLastT = now;
+        fpsFrames = 0;
       }
 
-      // Рисуем кадр
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (vw && vh){
+        if (overlay.width !== vw || overlay.height !== vh){
+          overlay.width = vw; overlay.height = vh;
+        }
+      }
+
       ctx.save();
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
 
       let rawGesture = "UNKNOWN";
-
-      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0){
         const lm = results.multiHandLandmarks[0];
         const handed = (results.multiHandedness && results.multiHandedness[0] && results.multiHandedness[0].label)
           ? results.multiHandedness[0].label
           : "Right";
-
         rawGesture = classifyGesture(lm, handed);
 
-        // Скелет руки
         drawConnectors(ctx, lm, HAND_CONNECTIONS, { lineWidth: 3 });
         drawLandmarks(ctx, lm, { radius: 3 });
       }
@@ -176,60 +440,48 @@
       ctx.restore();
     });
 
-    async function startCamera() {
-      try {
-        setStatus("Запрашиваю доступ к камере…");
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user" },
-          audio: false
-        });
-        video.srcObject = stream;
+    async function loop(){
+      try{ await hands.send({ image: video }); } catch(e){}
+      rafId = requestAnimationFrame(loop);
+    }
 
-        await video.play();
+    async function start(){
+      try{
+        setStatus("Запрашиваю доступ к камере…");
+        dotPerm.className = "dot warn";
+        permText.textContent = "запрос…";
+
+        await startStream(cameraSelect.value || null);
 
         startBtn.disabled = true;
         stopBtn.disabled = false;
-        setStatus("Камера включена. Покажи жест рукой в кадре.");
 
-        const loop = async () => {
-          // Отправляем текущий кадр в mediapipe
-          await hands.send({ image: video });
-          rafId = requestAnimationFrame(loop);
-        };
+        setStatus("Камера включена. Покажи жест рукой (1–2 сек).");
         loop();
-
-      } catch (err) {
+      } catch(err){
         console.error(err);
-        setStatus("Ошибка камеры. Проверь разрешения браузера и что ты открыл через localhost.");
+        dotPerm.className = "dot bad";
+        permText.textContent = "ошибка";
+        showToast("Не удалось запустить камеру. Проверь разрешение в браузере и попробуй ещё раз.");
+        setStatus("Ошибка камеры. Проверь разрешения и перезагрузи страницу.");
       }
     }
 
-    function stopCamera() {
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = null;
+    startBtn.addEventListener('click', start);
+    stopBtn.addEventListener('click', stopAll);
 
-      if (stream) {
-        stream.getTracks().forEach(t => t.stop());
+    cameraSelect.addEventListener('change', async () => {
+      if (!stream) return;
+      try{
+        setStatus("Переключаю камеру…");
+        await startStream(cameraSelect.value);
+        setStatus("Готово. Покажи жест рукой.");
+      } catch(e){
+        showToast("Не получилось переключить камеру. Попробуй другую или перезагрузи страницу.");
       }
-      stream = null;
-      video.srcObject = null;
+    });
 
-      startBtn.disabled = false;
-      stopBtn.disabled = true;
-
-      shown = "UNKNOWN";
-      lastRaw = "UNKNOWN";
-      stableCount = 0;
-      imgEl.src = GESTURE_TO_SRC.UNKNOWN;
-      rawBadge.textContent = "Распознано: UNKNOWN";
-      shownBadge.textContent = "Показано: UNKNOWN";
-
-      setStatus("Остановлено.");
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-
-    startBtn.addEventListener('click', startCamera);
-    stopBtn.addEventListener('click', stopCamera);
+    listCameras();
   </script>
 </body>
 </html>
