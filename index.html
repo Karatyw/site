@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gesture Cam (localhost)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 18px; }
+    .wrap { display: grid; grid-template-columns: 1fr 360px; gap: 16px; align-items: start; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 12px; }
+    .videoBox { position: relative; width: 100%; max-width: 920px; }
+    video, canvas { width: 100%; border-radius: 10px; }
+    canvas { position: absolute; left: 0; top: 0; }
+    .status { margin-top: 8px; font-size: 14px; color: #333; }
+    .imgBox img { width: 100%; border-radius: 10px; border: 1px solid #eee; }
+    .small { font-size: 12px; color: #666; line-height: 1.35; }
+    button { padding: 10px 14px; border-radius: 10px; border: 1px solid #ddd; background: #fff; cursor: pointer; }
+    button:hover { background: #f7f7f7; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .badge { display:inline-block; padding: 4px 8px; border-radius: 999px; background:#f2f2f2; font-size:12px; }
+  </style>
+</head>
+<body>
+  <h2>Жесты с камеры (localhost)</h2>
+
+  <div class="row">
+    <button id="startBtn">Включить камеру</button>
+    <button id="stopBtn" disabled>Остановить</button>
+    <span class="badge" id="shownBadge">Показано: UNKNOWN</span>
+    <span class="badge" id="rawBadge">Распознано: UNKNOWN</span>
+  </div>
+
+  <div class="wrap" style="margin-top:14px;">
+    <div class="card">
+      <div class="videoBox">
+        <video id="video" playsinline autoplay muted></video>
+        <canvas id="canvas"></canvas>
+      </div>
+      <div class="status" id="status">Нажми “Включить камеру”.</div>
+      <div class="small" style="margin-top:8px;">
+        Поддерживаемые жесты: <b>PALM</b> (ладонь), <b>FIST</b> (кулак), <b>THUMBS_UP</b> (👍), <b>PEACE</b> (✌️).<br/>
+        Если не распознало — покажет <b>UNKNOWN</b>.
+      </div>
+    </div>
+
+    <div class="card imgBox">
+      <div style="font-weight:600; margin-bottom:8px;">Картинка жеста</div>
+      <img id="gestureImage" src="images/unknown.png" alt="gesture" />
+      <div class="small" style="margin-top:10px;">
+        Файлы: images/palm.png, images/fist.png, images/thumbs_up.png, images/peace.png, images/unknown.png
+      </div>
+    </div>
+  </div>
+
+  <!-- MediaPipe Hands (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn  = document.getElementById('stopBtn');
+    const statusEl = document.getElementById('status');
+    const imgEl    = document.getElementById('gestureImage');
+
+    const rawBadge   = document.getElementById('rawBadge');
+    const shownBadge = document.getElementById('shownBadge');
+
+    const GESTURE_TO_SRC = {
+      PALM: "images/palm.png",
+      FIST: "images/fist.png",
+      THUMBS_UP: "images/thumbs_up.png",
+      PEACE: "images/peace.png",
+      UNKNOWN: "images/unknown.png"
+    };
+
+    // "Анти-дребезг": меняем картинку только если жест держится N кадров подряд
+    const STABLE_FRAMES_REQUIRED = 6;
+    let lastRaw = "UNKNOWN";
+    let stableCount = 0;
+    let shown = "UNKNOWN";
+
+    let stream = null;
+    let rafId = null;
+
+    function setStatus(text) { statusEl.textContent = text; }
+
+    function fingerExtended(lm, tip, pip) {
+      // для указательного/среднего/безымянного/мизинца: tip выше pip => разогнут
+      return lm[tip].y < lm[pip].y;
+    }
+
+    function thumbExtended(lm, handedness) {
+      // большой палец: сравним X
+      const tip = lm[4], ip = lm[3];
+      if (handedness === "Right") return tip.x > ip.x;
+      return tip.x < ip.x; // Left
+    }
+
+    function classifyGesture(landmarks, handedness) {
+      const lm = landmarks;
+
+      const isThumb  = thumbExtended(lm, handedness);
+      const isIndex  = fingerExtended(lm, 8, 6);
+      const isMiddle = fingerExtended(lm, 12, 10);
+      const isRing   = fingerExtended(lm, 16, 14);
+      const isPinky  = fingerExtended(lm, 20, 18);
+
+      const fingers = [isThumb, isIndex, isMiddle, isRing, isPinky];
+
+      if (fingers.every(Boolean)) return "PALM";
+      if (fingers.every(v => !v)) return "FIST";
+
+      if (isThumb && !isIndex && !isMiddle && !isRing && !isPinky) return "THUMBS_UP";
+      if (!isThumb && isIndex && isMiddle && !isRing && !isPinky) return "PEACE";
+
+      return "UNKNOWN";
+    }
+
+    function updateDebounce(rawGesture) {
+      if (rawGesture === lastRaw) stableCount++;
+      else { lastRaw = rawGesture; stableCount = 1; }
+
+      if (stableCount >= STABLE_FRAMES_REQUIRED) shown = rawGesture;
+
+      rawBadge.textContent = `Распознано: ${rawGesture}`;
+      shownBadge.textContent = `Показано: ${shown}`;
+
+      const src = GESTURE_TO_SRC[shown] || GESTURE_TO_SRC.UNKNOWN;
+      if (imgEl.getAttribute("src") !== src) imgEl.setAttribute("src", src);
+    }
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.6
+    });
+
+    hands.onResults((results) => {
+      // Подгоняем canvas под video
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (vw && vh) {
+        canvas.width = vw;
+        canvas.height = vh;
+      }
+
+      // Рисуем кадр
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      let rawGesture = "UNKNOWN";
+
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const lm = results.multiHandLandmarks[0];
+        const handed = (results.multiHandedness && results.multiHandedness[0] && results.multiHandedness[0].label)
+          ? results.multiHandedness[0].label
+          : "Right";
+
+        rawGesture = classifyGesture(lm, handed);
+
+        // Скелет руки
+        drawConnectors(ctx, lm, HAND_CONNECTIONS, { lineWidth: 3 });
+        drawLandmarks(ctx, lm, { radius: 3 });
+      }
+
+      updateDebounce(rawGesture);
+      ctx.restore();
+    });
+
+    async function startCamera() {
+      try {
+        setStatus("Запрашиваю доступ к камере…");
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false
+        });
+        video.srcObject = stream;
+
+        await video.play();
+
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+        setStatus("Камера включена. Покажи жест рукой в кадре.");
+
+        const loop = async () => {
+          // Отправляем текущий кадр в mediapipe
+          await hands.send({ image: video });
+          rafId = requestAnimationFrame(loop);
+        };
+        loop();
+
+      } catch (err) {
+        console.error(err);
+        setStatus("Ошибка камеры. Проверь разрешения браузера и что ты открыл через localhost.");
+      }
+    }
+
+    function stopCamera() {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+      }
+      stream = null;
+      video.srcObject = null;
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+
+      shown = "UNKNOWN";
+      lastRaw = "UNKNOWN";
+      stableCount = 0;
+      imgEl.src = GESTURE_TO_SRC.UNKNOWN;
+      rawBadge.textContent = "Распознано: UNKNOWN";
+      shownBadge.textContent = "Показано: UNKNOWN";
+
+      setStatus("Остановлено.");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    startBtn.addEventListener('click', startCamera);
+    stopBtn.addEventListener('click', stopCamera);
+  </script>
+</body>
+</html>
