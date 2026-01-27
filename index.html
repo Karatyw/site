@@ -10,7 +10,6 @@
       --bg0:#060a12; --bg1:#0b1220;
       --stroke: rgba(255,255,255,.12);
       --text: rgba(255,255,255,.92); --muted: rgba(255,255,255,.62);
-      --accent: #7c5cff; --accent2:#2de2e6;
       --ok:#33d17a; --warn:#ffcc00; --bad:#ff4d4d;
       --shadow: 0 18px 60px rgba(0,0,0,.45);
       --r: 18px;
@@ -30,7 +29,7 @@
     .container{ max-width: 1120px; margin: 0 auto; padding: 20px 18px 34px; }
     header{ display:flex; gap:14px; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; padding: 8px 2px 14px; }
     h1{ font-size: clamp(22px, 2.2vw, 30px); margin:0; letter-spacing:.2px; }
-    .subtitle{ color: var(--muted); font-size: 13px; line-height: 1.35; max-width: 720px; margin-top:6px; }
+    .subtitle{ color: var(--muted); font-size: 13px; line-height: 1.35; max-width: 780px; margin-top:6px; }
     .chips{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
     .chip{
       padding: 7px 10px; border-radius: 999px;
@@ -90,10 +89,10 @@
       font-weight: 600;
       font-size: 13px;
       outline:none;
-      min-width: 220px;
+      min-width: 240px;
     }
     label{ color: var(--muted); font-size: 12px; }
-    .field{ display:flex; flex-direction:column; gap:6px; min-width: 240px; }
+    .field{ display:flex; flex-direction:column; gap:6px; min-width: 260px; }
 
     .videoWrap{
       position:relative;
@@ -102,7 +101,7 @@
       border: 1px solid rgba(255,255,255,.10);
       background: rgba(0,0,0,.25);
     }
-    video{ width:100%; display:block; transform: scaleX(-1); background: rgba(0,0,0,.35); }
+    video{ width:100%; display:block; background: rgba(0,0,0,.35); } /* no mirror */
     canvas{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 
     .hint{ margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.35; }
@@ -142,7 +141,7 @@
       <div>
         <h1>Gesture Cam</h1>
         <div class="subtitle">
-          Покажи жест рукой в кадре — справа появится картинка. Работает в браузере через <span class="mono">MediaPipe Hands</span>.
+          Покажи жест рукой в кадре — справа появится картинка (грузится из интернета через Twemoji).
         </div>
       </div>
       <div class="chips">
@@ -155,7 +154,7 @@
       <div class="card">
         <div class="cardHeader">
           <div class="cardTitle">Камера <span class="pill" id="fpsPill">— fps</span></div>
-          <div class="pill">PALM · FIST · THUMBS_UP · PEACE</div>
+          <div class="pill">Front / Back (Main)</div>
         </div>
         <div class="content">
           <div class="controls">
@@ -165,9 +164,10 @@
             </div>
 
             <div class="field">
-              <label for="cameraSelect">Устройство камеры</label>
-              <select id="cameraSelect" disabled>
-                <option>Сначала включи камеру…</option>
+              <label for="cameraSelect">Выбор камеры</label>
+              <select id="cameraSelect">
+                <option value="user">Фронтальная</option>
+                <option value="environment">Основная (задняя)</option>
               </select>
             </div>
           </div>
@@ -184,10 +184,15 @@
           </div>
 
           <div class="legend">
-            <span class="tag">🖐️ <b>PALM</b> <span class="mono">ладонь</span></span>
-            <span class="tag">✊ <b>FIST</b> <span class="mono">кулак</span></span>
+            <span class="tag">🖐️ <b>PALM</b></span>
+            <span class="tag">✊ <b>FIST</b></span>
             <span class="tag">👍 <b>THUMBS_UP</b></span>
             <span class="tag">✌️ <b>PEACE</b></span>
+            <span class="tag">👌 <b>OK</b></span>
+            <span class="tag">🤘 <b>ROCK</b></span>
+            <span class="tag">☝️ <b>ONE</b></span>
+            <span class="tag">3️⃣ <b>THREE</b></span>
+            <span class="tag">4️⃣ <b>FOUR</b></span>
             <span class="tag">❓ <b>UNKNOWN</b></span>
           </div>
         </div>
@@ -213,15 +218,14 @@
           </div>
 
           <div class="hint" style="margin-top:12px;">
-            Замени картинки в <span class="mono">/images</span>:
-            <span class="mono">palm.png</span>, <span class="mono">fist.png</span>, <span class="mono">thumbs_up.png</span>, <span class="mono">peace.png</span>, <span class="mono">unknown.png</span>.
+            Если интернет недоступен, картинка упадёт на локальную заглушку из <span class="mono">/images</span>.
           </div>
         </div>
       </div>
     </div>
 
     <footer>
-      Совет: держи руку на расстоянии и показывай жест 1–2 секунды — так меньше “дергается”.
+      Подсказка: жест должен держаться ~1 секунду, чтобы “переключить” картинку (анти-дребезг).
     </footer>
   </div>
 
@@ -267,13 +271,26 @@
     }
     toastClose.addEventListener('click', ()=> toast.classList.remove('show'));
 
-    const GESTURE_TO_SRC = {
-      PALM: "images/palm.png",
-      FIST: "images/fist.png",
-      THUMBS_UP: "images/thumbs_up.png",
-      PEACE: "images/peace.png",
-      UNKNOWN: "images/unknown.png"
+    // Twemoji images (internet via jsDelivr) + local fallback
+    const TW = "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/";
+    const GESTURE_IMG = {
+      PALM:      { remote: TW + "270b.png",             local: "images/palm.png" },
+      FIST:      { remote: TW + "270a.png",             local: "images/fist.png" },
+      THUMBS_UP: { remote: TW + "1f44d.png",            local: "images/thumbs_up.png" },
+      PEACE:     { remote: TW + "270c.png",             local: "images/peace.png" },
+      OK:        { remote: TW + "1f44c.png",            local: "images/ok.png" },
+      ROCK:      { remote: TW + "1f918.png",            local: "images/rock.png" },
+      ONE:       { remote: TW + "261d-fe0f.png",        local: "images/one.png" },
+      THREE:     { remote: TW + "0033-fe0f-20e3.png",   local: "images/three.png" },
+      FOUR:      { remote: TW + "0034-fe0f-20e3.png",   local: "images/four.png" },
+      UNKNOWN:   { remote: TW + "2753.png",             local: "images/unknown.png" }
     };
+
+    function setGestureImage(gesture){
+      const info = GESTURE_IMG[gesture] || GESTURE_IMG.UNKNOWN;
+      imgEl.onerror = () => { imgEl.onerror = null; imgEl.src = info.local; };
+      imgEl.src = info.remote;
+    }
 
     const STABLE_FRAMES_REQUIRED = 6;
     let lastRaw = "UNKNOWN";
@@ -291,6 +308,10 @@
       const tip = lm[4], ip = lm[3];
       return handedness === "Right" ? (tip.x > ip.x) : (tip.x < ip.x);
     }
+    function dist(a,b){
+      const dx = a.x - b.x, dy = a.y - b.y;
+      return Math.hypot(dx, dy);
+    }
 
     function classifyGesture(lm, handedness){
       const isThumb  = thumbExtended(lm, handedness);
@@ -300,10 +321,21 @@
       const isPinky  = fingerExtended(lm, 20, 18);
 
       const fingers = [isThumb, isIndex, isMiddle, isRing, isPinky];
+
+      // OK: thumb tip near index tip
+      const pinch = dist(lm[4], lm[8]) < 0.05;
+      if (pinch && isMiddle && isRing && isPinky) return "OK";
+
       if (fingers.every(Boolean)) return "PALM";
       if (fingers.every(v => !v)) return "FIST";
       if (isThumb && !isIndex && !isMiddle && !isRing && !isPinky) return "THUMBS_UP";
       if (!isThumb && isIndex && isMiddle && !isRing && !isPinky) return "PEACE";
+
+      if (!isThumb && isIndex && !isMiddle && !isRing && !isPinky) return "ONE";
+      if (!isThumb && isIndex && isMiddle && isRing && isPinky) return "FOUR"; // 4 fingers (no thumb)
+      if (isThumb && isIndex && isMiddle && !isRing && !isPinky) return "THREE";
+      if (!isThumb && isIndex && !isMiddle && !isRing && isPinky) return "ROCK";
+
       return "UNKNOWN";
     }
 
@@ -317,56 +349,65 @@
       stableBadge.textContent = shown;
       shownBadge.textContent = `Показано: ${shown}`;
 
-      const src = GESTURE_TO_SRC[shown] || GESTURE_TO_SRC.UNKNOWN;
-      if (imgEl.getAttribute("src") !== src) imgEl.setAttribute("src", src);
+      setGestureImage(shown);
     }
 
-    async function listCameras(){
+    // Camera: keep only two modes, but try to pick "main back" via label (exclude wide)
+    let cachedDeviceIds = { user: null, environment: null };
+
+    function scoreDevice(label, desired){
+      const s = (label || "").toLowerCase();
+      let score = 0;
+      const isWide = s.includes("wide") || s.includes("ultra") || s.includes("0.5") || s.includes("0,5") || s.includes("fisheye");
+      if (isWide) score -= 5;
+
+      if (desired === "user"){
+        if (s.includes("front") || s.includes("user") || s.includes("facetime") || s.includes("selfie")) score += 5;
+        if (s.includes("back") || s.includes("rear") || s.includes("environment")) score -= 2;
+      } else {
+        if (s.includes("back") || s.includes("rear") || s.includes("environment")) score += 5;
+        if (s.includes("front") || s.includes("user") || s.includes("facetime") || s.includes("selfie")) score -= 2;
+        if (s.includes("main") || s.includes("primary") || s.includes("standard")) score += 2;
+      }
+      return score;
+    }
+
+    async function refreshPreferredDeviceIds(){
       try{
         const devices = await navigator.mediaDevices.enumerateDevices();
-        const cams = devices.filter(d => d.kind === 'videoinput');
+        const cams = devices.filter(d => d.kind === "videoinput");
+        if (!cams.length) return;
 
-        cameraSelect.innerHTML = "";
-        if (cams.length === 0){
-          cameraSelect.disabled = true;
-          cameraSelect.innerHTML = "<option>Камера не найдена</option>";
-          return;
-        }
+        const bestUser = cams
+          .map(d => ({ id: d.deviceId, score: scoreDevice(d.label, "user") }))
+          .sort((a,b) => b.score - a.score)[0];
 
-        for (const cam of cams){
-          const opt = document.createElement('option');
-          opt.value = cam.deviceId;
-          opt.textContent = cam.label || `Camera ${cameraSelect.length + 1}`;
-          cameraSelect.appendChild(opt);
-        }
-        cameraSelect.disabled = false;
-      } catch(e){
-        cameraSelect.disabled = true;
-      }
+        const bestEnv = cams
+          .map(d => ({ id: d.deviceId, score: scoreDevice(d.label, "environment") }))
+          .sort((a,b) => b.score - a.score)[0];
+
+        cachedDeviceIds.user = bestUser?.id || null;
+        cachedDeviceIds.environment = bestEnv?.id || null;
+      } catch(e){}
     }
 
-    async function startStream(deviceId=null){
+    async function startStream(mode){
       if (stream) stream.getTracks().forEach(t => t.stop());
 
+      const deviceId = cachedDeviceIds[mode];
       const constraints = {
-        video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "user" },
-        audio: false
+        audio: false,
+        video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: mode } }
       };
 
       stream = await navigator.mediaDevices.getUserMedia(constraints);
       video.srcObject = stream;
       await video.play();
 
-      await listCameras();
-
-      const track = stream.getVideoTracks()[0];
-      const settings = track.getSettings ? track.getSettings() : {};
-      if (settings.deviceId && cameraSelect && !cameraSelect.value){
-        cameraSelect.value = settings.deviceId;
-      }
+      await refreshPreferredDeviceIds();
 
       dotPerm.className = "dot ok";
-      permText.textContent = "разрешено";
+      permText.textContent = (mode === "user" ? "фронтальная" : "основная");
     }
 
     function stopAll(){
@@ -379,11 +420,11 @@
 
       startBtn.disabled = false;
       stopBtn.disabled = true;
-      cameraSelect.disabled = true;
+      cameraSelect.disabled = false;
 
       shown = "UNKNOWN"; lastRaw = "UNKNOWN"; stableCount = 0;
-      imgEl.src = GESTURE_TO_SRC.UNKNOWN;
 
+      setGestureImage("UNKNOWN");
       rawBadge.textContent = "UNKNOWN";
       stableBadge.textContent = "UNKNOWN";
       shownBadge.textContent = "Показано: UNKNOWN";
@@ -397,12 +438,7 @@
     }
 
     const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
-    hands.setOptions({
-      maxNumHands: 1,
-      modelComplexity: 1,
-      minDetectionConfidence: 0.6,
-      minTrackingConfidence: 0.6
-    });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
 
     hands.onResults((results) => {
       fpsFrames++;
@@ -415,10 +451,8 @@
       }
 
       const vw = video.videoWidth, vh = video.videoHeight;
-      if (vw && vh){
-        if (overlay.width !== vw || overlay.height !== vh){
-          overlay.width = vw; overlay.height = vh;
-        }
+      if (vw && vh && (overlay.width !== vw || overlay.height !== vh)){
+        overlay.width = vw; overlay.height = vh;
       }
 
       ctx.save();
@@ -430,6 +464,7 @@
         const handed = (results.multiHandedness && results.multiHandedness[0] && results.multiHandedness[0].label)
           ? results.multiHandedness[0].label
           : "Right";
+
         rawGesture = classifyGesture(lm, handed);
 
         drawConnectors(ctx, lm, HAND_CONNECTIONS, { lineWidth: 3 });
@@ -451,17 +486,20 @@
         dotPerm.className = "dot warn";
         permText.textContent = "запрос…";
 
-        await startStream(cameraSelect.value || null);
+        cameraSelect.disabled = true;
+        await startStream(cameraSelect.value);
+        cameraSelect.disabled = false;
 
         startBtn.disabled = true;
         stopBtn.disabled = false;
 
-        setStatus("Камера включена. Покажи жест рукой (1–2 сек).");
+        setStatus("Камера включена. Покажи жест рукой (держи 1 сек).");
         loop();
       } catch(err){
         console.error(err);
         dotPerm.className = "dot bad";
         permText.textContent = "ошибка";
+        cameraSelect.disabled = false;
         showToast("Не удалось запустить камеру. Проверь разрешение в браузере и попробуй ещё раз.");
         setStatus("Ошибка камеры. Проверь разрешения и перезагрузи страницу.");
       }
@@ -474,14 +512,18 @@
       if (!stream) return;
       try{
         setStatus("Переключаю камеру…");
+        cameraSelect.disabled = true;
         await startStream(cameraSelect.value);
+        cameraSelect.disabled = false;
         setStatus("Готово. Покажи жест рукой.");
       } catch(e){
-        showToast("Не получилось переключить камеру. Попробуй другую или перезагрузи страницу.");
+        showToast("Не получилось переключить камеру. Попробуй ещё раз или перезагрузи страницу.");
       }
     });
 
-    listCameras();
+    // init
+    setGestureImage("UNKNOWN");
+    refreshPreferredDeviceIds();
   </script>
 </body>
 </html>
