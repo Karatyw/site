@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Жесты (frontend + backend)</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: rgba(255,255,255,0.06);
+      --card2: rgba(255,255,255,0.10);
+      --txt: rgba(255,255,255,0.92);
+      --muted: rgba(255,255,255,0.70);
+      --accent: #7c5cff;
+      --danger: #ff4d6d;
+      --ok: #27d99a;
+      --shadow: 0 20px 60px rgba(0,0,0,0.35);
+      --r: 18px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      background: radial-gradient(1200px 800px at 20% 10%, rgba(124,92,255,0.35), transparent 55%),
+                  radial-gradient(1000px 700px at 80% 30%, rgba(39,217,154,0.25), transparent 55%),
+                  radial-gradient(900px 700px at 50% 100%, rgba(255,77,109,0.18), transparent 60%),
+                  var(--bg);
+      color: var(--txt);
+      min-height: 100vh;
+    }
+    header {
+      max-width: 1100px; margin: 0 auto; padding: 22px 18px 8px;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .logo {
+      width: 42px; height: 42px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(124,92,255,0.95), rgba(39,217,154,0.95));
+      box-shadow: var(--shadow);
+    }
+    h1 { font-size: 18px; margin: 0; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    main {
+      max-width: 1100px; margin: 0 auto; padding: 12px 18px 28px;
+      display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 16px;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: var(--r);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .card .hd {
+      padding: 14px 14px 10px;
+      display:flex; align-items:center; justify-content: space-between; gap: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.10);
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), transparent);
+    }
+    .controls { display:flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, button {
+      background: var(--card2);
+      border: 1px solid rgba(255,255,255,0.14);
+      color: var(--txt);
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    button {
+      cursor: pointer;
+      transition: transform .08s ease, filter .12s ease;
+    }
+    button:hover { filter: brightness(1.08); }
+    button:active { transform: translateY(1px); }
+    .primary {
+      background: linear-gradient(135deg, rgba(124,92,255,0.95), rgba(124,92,255,0.55));
+      border-color: rgba(124,92,255,0.60);
+    }
+    .danger {
+      background: linear-gradient(135deg, rgba(255,77,109,0.95), rgba(255,77,109,0.50));
+      border-color: rgba(255,77,109,0.55);
+    }
+    .pill {
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.10);
+      padding: 8px 10px;
+      border-radius: 999px;
+    }
+    .video-wrap {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: rgba(0,0,0,0.25);
+    }
+    video {
+      width: 100%; height: 100%; object-fit: cover;
+      display:block;
+      /* IMPORTANT: no mirror / no inversion */
+      transform: none;
+    }
+    .overlay {
+      position:absolute; left: 14px; right: 14px; bottom: 14px;
+      display:flex; align-items:center; justify-content: space-between; gap: 12px;
+      pointer-events: none;
+    }
+    .badge {
+      pointer-events: none;
+      display:inline-flex; align-items:center; gap: 8px;
+      padding: 10px 12px;
+      border-radius: 999px;
+      background: rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.12);
+      backdrop-filter: blur(10px);
+      font-size: 13px;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 99px; background: var(--danger); }
+    .dot.on { background: var(--ok); }
+    .status { color: var(--muted); font-size: 12px; margin-top: 6px; padding: 0 14px 12px; }
+    .right {
+      display:flex; flex-direction: column; gap: 16px;
+    }
+    .preview {
+      padding: 14px;
+      display:flex; flex-direction: column; gap: 10px;
+    }
+    .big {
+      font-size: 26px;
+      margin: 0;
+      letter-spacing: 0.2px;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .imgbox {
+      width: 100%;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(255,255,255,0.05);
+      min-height: 220px;
+      display:flex; align-items:center; justify-content: center;
+    }
+    .imgbox img { width: 100%; height: 100%; object-fit: cover; display:block; }
+    .grid {
+      display:grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .mini {
+      padding: 10px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.10);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    a { color: rgba(124,92,255,0.95); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo"></div>
+      <div>
+        <h1>Распознавание жестов</h1>
+        <div class="sub">Frontend (камера) → Backend (MediaPipe) → картинка</div>
+      </div>
+    </div>
+    <div class="pill">Работает на <b>localhost</b> без HTTPS (это считается secure context)</div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="hd">
+        <div class="controls">
+          <select id="cameraMode" title="Камера">
+            <option value="user">Фронтальная</option>
+            <option value="environment">Задняя (основная)</option>
+          </select>
+          <button class="primary" id="startBtn">Включить</button>
+          <button class="danger" id="stopBtn" disabled>Выключить</button>
+        </div>
+        <div class="pill">Отправка кадров: <span id="fps">5</span> FPS</div>
+      </div>
+
+      <div class="video-wrap">
+        <video id="video" autoplay playsinline muted></video>
+        <div class="overlay">
+          <div class="badge"><span id="dot" class="dot"></span><span id="live">Камера выключена</span></div>
+          <div class="badge"><span id="last">Жест: —</span></div>
+        </div>
+      </div>
+      <div class="status" id="status">Нажми «Включить», потом покажи жест.</div>
+
+      <canvas id="canvas" style="display:none;"></canvas>
+    </section>
+
+    <aside class="right">
+      <section class="card preview">
+        <div>
+          <p class="big" id="gestureName">—</p>
+          <div class="muted">Уверенность (heuristic): <span id="conf">0.00</span></div>
+        </div>
+        <div class="imgbox" id="imgbox">
+          <div class="muted" style="padding: 18px; text-align:center;">
+            Тут появится фото жеста (скачивается скриптом <code>download_images.py</code>)
+          </div>
+        </div>
+        <div class="muted">
+          Если фото ещё не скачаны — будут показываться простые заглушки.
+        </div>
+      </section>
+
+      <section class="card preview">
+        <div class="muted" style="margin-bottom: 4px;">Поддерживаемые жесты (без чисел):</div>
+        <div class="grid" id="gesturesList"></div>
+      </section>
+    </aside>
+  </main>
+
+<script>
+const SUPPORTED = [
+  "OPEN_PALM",
+  "FIST",
+  "THUMBS_UP",
+  "THUMBS_DOWN",
+  "PEACE",
+  "OK",
+  "ROCK",
+  "SHAKA",
+  "ILY",
+  "POINT"
+];
+
+const ui = {
+  cam: document.getElementById("cameraMode"),
+  start: document.getElementById("startBtn"),
+  stop: document.getElementById("stopBtn"),
+  video: document.getElementById("video"),
+  canvas: document.getElementById("canvas"),
+  status: document.getElementById("status"),
+  dot: document.getElementById("dot"),
+  live: document.getElementById("live"),
+  last: document.getElementById("last"),
+  name: document.getElementById("gestureName"),
+  conf: document.getElementById("conf"),
+  imgbox: document.getElementById("imgbox"),
+  list: document.getElementById("gesturesList"),
+};
+
+let stream = null;
+let timer = null;
+let busy = false;
+let lastGesture = null;
+
+function setStatus(t) { ui.status.textContent = t; }
+
+function renderGesturesList() {
+  ui.list.innerHTML = "";
+  for (const g of SUPPORTED) {
+    const el = document.createElement("div");
+    el.className = "mini";
+    el.textContent = g;
+    ui.list.appendChild(el);
+  }
+}
+renderGesturesList();
+
+async function startStream(facingMode) {
+  stopStream();
+
+  // Request only the facing mode (front or back).
+  // "environment" aims for the main back camera; exact lens choice depends on device/browser.
+  const constraints = {
+    audio: false,
+    video: {
+      facingMode: { ideal: facingMode },
+      width: { ideal: 1280 },
+      height: { ideal: 720 }
+    }
+  };
+
+  stream = await navigator.mediaDevices.getUserMedia(constraints);
+  ui.video.srcObject = stream;
+
+  ui.dot.classList.add("on");
+  ui.live.textContent = "Камера включена";
+
+  // Start prediction loop
+  const fps = 5;
+  document.getElementById("fps").textContent = fps.toString();
+  timer = setInterval(() => predictFrame(), Math.round(1000 / fps));
+}
+
+function stopStream() {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (stream) {
+    for (const track of stream.getTracks()) track.stop();
+    stream = null;
+  }
+  ui.video.srcObject = null;
+  ui.dot.classList.remove("on");
+  ui.live.textContent = "Камера выключена";
+}
+
+async function predictFrame() {
+  if (!stream || busy) return;
+  busy = true;
+
+  try {
+    const v = ui.video;
+    const w = v.videoWidth || 1280;
+    const h = v.videoHeight || 720;
+
+    ui.canvas.width = w;
+    ui.canvas.height = h;
+    const ctx = ui.canvas.getContext("2d");
+    ctx.drawImage(v, 0, 0, w, h);
+
+    const blob = await new Promise((res) => ui.canvas.toBlob(res, "image/jpeg", 0.7));
+    if (!blob) { busy = false; return; }
+
+    const fd = new FormData();
+    fd.append("file", blob, "frame.jpg");
+
+    const r = await fetch("/api/predict", { method: "POST", body: fd });
+    const data = await r.json();
+
+    const g = data.gesture || null;
+    const conf = (data.confidence ?? 0.0);
+
+    ui.conf.textContent = Number(conf).toFixed(2);
+    ui.last.textContent = "Жест: " + (g || "—");
+    ui.name.textContent = g || "—";
+
+    if (g && g !== lastGesture) {
+      lastGesture = g;
+      if (data.imageUrl) {
+        ui.imgbox.innerHTML = "";
+        const img = document.createElement("img");
+        img.alt = g;
+        img.src = data.imageUrl + "?t=" + Date.now();
+        ui.imgbox.appendChild(img);
+      } else {
+        ui.imgbox.innerHTML = '<div class="muted" style="padding:18px;text-align:center;">Нет картинки для этого жеста</div>';
+      }
+    }
+  } catch (e) {
+    // ignore transient errors
+  } finally {
+    busy = false;
+  }
+}
+
+ui.start.addEventListener("click", async () => {
+  ui.start.disabled = true;
+  ui.cam.disabled = true;
+  setStatus("Запрашиваю доступ к камере…");
+  try {
+    await startStream(ui.cam.value);
+    ui.stop.disabled = false;
+    ui.cam.disabled = false;
+    setStatus("Готово. Покажи жест рукой.");
+  } catch (e) {
+    setStatus("Не удалось включить камеру. Проверь разрешения браузера.");
+    ui.start.disabled = false;
+    ui.cam.disabled = false;
+  }
+});
+
+ui.stop.addEventListener("click", () => {
+  stopStream();
+  ui.stop.disabled = true;
+  ui.start.disabled = false;
+  ui.cam.disabled = false;
+  setStatus("Камера выключена.");
+});
+
+ui.cam.addEventListener("change", async () => {
+  if (!stream) return;
+  setStatus("Переключаю камеру…");
+  ui.cam.disabled = true;
+  try {
+    await startStream(ui.cam.value);
+    setStatus("Готово. Покажи жест рукой.");
+  } catch (e) {
+    setStatus("Не удалось переключить камеру.");
+  } finally {
+    ui.cam.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
