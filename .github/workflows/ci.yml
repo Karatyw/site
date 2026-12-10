@@ -17,9 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-fund --no-audit
-      - name: Capture generated lockfile
-        run: node -e 'console.log("LOCKFILE:"+JSON.stringify(require("./package-lock.json")))'
+      - run: npm ci --no-fund --no-audit
       - run: npm run check
       - run: npm run build
         env:
