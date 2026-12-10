@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -86,8 +87,12 @@ class InferenceGuard:
             if length < 0 or length > MAX_BODY:
                 return await reject(413, "Request too large")
             body = bytearray()
+            deadline = time.monotonic() + 10
             while True:
-                message = await receive()
+                try:
+                    message = await asyncio.wait_for(receive(), timeout=max(0.001, deadline - time.monotonic()))
+                except asyncio.TimeoutError:
+                    return await reject(408, "Upload timed out")
                 if message["type"] == "http.disconnect":
                     return
                 chunk = message.get("body", b"")
