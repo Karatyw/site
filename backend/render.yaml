@@ -1,12 +1,16 @@
+# Legacy Blueprint location; prefer /render.yaml for new services.
 services:
   - type: web
     name: gesture-backend
-    env: docker
+    runtime: docker
     plan: free
-    autoDeploy: true
+    rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    autoDeployTrigger: checksPass
     healthCheckPath: /api/health
     envVars:
       - key: PORT
-        value: 8080
+        value: "8080"
+      - key: CORS_ORIGINS
+        sync: false
