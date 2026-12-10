@@ -54,6 +54,7 @@ const state = {
   session: null,
   calibration: null,
   generation: 0,
+  retryAt: 0,
 };
 
 function loadProfile(){
@@ -149,7 +150,7 @@ function makeLayout(){
           </div>
           <canvas id="canvas" class="canvas"></canvas>
 
-          <div class="hint">Кадры камеры отправляются на сервер для распознавания. Приложение не сохраняет кадры на сервере; включай камеру только если согласен с обработкой.</div>
+          <div class="hint">Кадры камеры отправляются на сервер для распознавания. Приложение не сохраняет кадры на сервере. MediaPipe может обрабатывать технические метрики; включай камеру только если согласен с обработкой.</div>
           <div class="hint" id="status" role="status" aria-live="polite">
             Нажми «Включить», разреши камеру, потом держи жест чуть-чуть.
           </div>
@@ -367,6 +368,7 @@ async function startCamera(mode){
 
 function stopCamera(){
   state.generation++;
+  state.retryAt = 0;
   state.session?.abort();
   state.calibration?.abort();
   state.session = null;
@@ -412,7 +414,7 @@ async function sendFrame(path, signal){
 }
 
 async function predictOnce(){
-  if (!state.stream || state.busy || state.calibrating) return;
+  if (!state.stream || state.busy || state.calibrating || Date.now() < state.retryAt) return;
   state.busy = true;
   const session = state.session;
   try {
@@ -429,6 +431,7 @@ async function predictOnce(){
     setStatus("Готово. Покажи жест рукой.");
   } catch {
     if (!session.signal.aborted) {
+      state.retryAt = Date.now() + 1500;
       stable = {last:null,same:0,shown:null};
       state.lastShown = null;
       setResult(null,0,null);
