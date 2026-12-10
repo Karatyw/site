@@ -1,109 +1,90 @@
-\
-from __future__ import annotations
-
+"""Rotation-tolerant finger angles and optional per-gesture calibration."""
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 import math
 
-TIP = {"thumb": 4, "index": 8, "middle": 12, "ring": 16, "pinky": 20}
-PIP = {"index": 6, "middle": 10, "ring": 14, "pinky": 18}
-MCP = {"thumb": 2, "index": 5, "middle": 9, "ring": 13, "pinky": 17}
-WRIST = 0
+SUPPORTED = ("OPEN_PALM", "FIST", "THUMBS_UP", "THUMBS_DOWN", "PEACE",
+             "OK", "ROCK", "SHAKA", "ILY", "POINT")
+FINGERS = ((5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20))
+
 
 @dataclass(frozen=True)
 class GestureResult:
     name: str
-    confidence: float
+    confidence: float  # heuristic score, not a probability
 
-def _dist(a, b) -> float:
-    return math.hypot(a[0]-b[0], a[1]-b[1])
 
-def _hand_scale(lm: List[Tuple[float,float]]) -> float:
-    return _dist(lm[MCP["index"]], lm[MCP["pinky"]]) + 1e-6
+def dist(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
 
-def _finger_extended(lm: List[Tuple[float,float]], finger: str, handedness: str, profile: Dict) -> bool:
-    y_bias = float(profile.get("y_bias", 0.0))
-    if finger == "thumb":
-        tip = lm[TIP["thumb"]]
-        idx_mcp = lm[MCP["index"]]
-        wrist = lm[WRIST]
-        far_ratio = float(profile.get("thumb_far_ratio", 0.45))
-        far = _dist(tip, idx_mcp) > _dist(wrist, idx_mcp) * far_ratio
-        if handedness.lower().startswith("right"):
-            outside = tip[0] > idx_mcp[0]
-        else:
-            outside = tip[0] < idx_mcp[0]
-        return far and outside
-    tip = lm[TIP[finger]]
-    pip = lm[PIP[finger]]
-    return (tip[1] + y_bias) < pip[1]
 
-def _pinch_ratio(lm) -> float:
-    return _dist(lm[TIP["thumb"]], lm[TIP["index"]]) / _hand_scale(lm)
+def angle(a, b, c):
+    u = (a[0] - b[0], a[1] - b[1])
+    v = (c[0] - b[0], c[1] - b[1])
+    denom = math.hypot(*u) * math.hypot(*v)
+    if denom < 1e-8:
+        return 0.0
+    return math.acos(max(-1.0, min(1.0, (u[0]*v[0]+u[1]*v[1])/denom))) / math.pi
 
-def _thumb_vertical_ratio(lm) -> float:
-    return (lm[WRIST][1] - lm[TIP["thumb"]][1]) / _hand_scale(lm)
 
-def classify(lm: List[Tuple[float,float]], handedness: str, profile: Optional[Dict]=None) -> Optional[GestureResult]:
-    profile = profile or {}
-    ext = {f: _finger_extended(lm, f, handedness, profile) for f in ["thumb","index","middle","ring","pinky"]}
-    num_ext = sum(ext.values())
+def features(lm):
+    scale = max(dist(lm[5], lm[17]), 1e-6)
+    thumb = min(angle(lm[2], lm[3], lm[4]), dist(lm[4], lm[5]) / scale)
+    fingers = [min(angle(lm[a], lm[b], lm[c]), angle(lm[b], lm[c], lm[d]))
+               for a, b, c, d in FINGERS]
+    pinch = min(4.0, dist(lm[4], lm[8]) / scale)
+    vertical = max(-4.0, min(4.0, (lm[2][1] - lm[4][1]) / scale))
+    return [thumb, *fingers, pinch, vertical]
 
-    pinch = _pinch_ratio(lm)
-    pinch_thr = float(profile.get("ok_pinch_thr", 0.30))
-    if pinch < pinch_thr and ext["middle"] and ext["ring"] and ext["pinky"]:
-        return GestureResult("OK", 0.90)
 
-    if num_ext == 0 or (num_ext == 1 and ext["thumb"] and not ext["index"]):
-        return GestureResult("FIST", 0.85)
-
-    if num_ext >= 4 and ext["index"] and ext["middle"] and ext["ring"] and ext["pinky"]:
-        return GestureResult("OPEN_PALM", 0.85)
-
-    if ext["index"] and ext["middle"] and not ext["ring"] and not ext["pinky"]:
-        return GestureResult("PEACE", 0.85)
-
-    if ext["index"] and ext["pinky"] and not ext["middle"] and not ext["ring"]:
-        return GestureResult("ROCK", 0.82)
-
-    if ext["thumb"] and ext["index"] and ext["pinky"] and not ext["middle"] and not ext["ring"]:
-        return GestureResult("ILY", 0.80)
-
-    if ext["thumb"] and ext["pinky"] and not ext["index"] and not ext["middle"] and not ext["ring"]:
-        return GestureResult("SHAKA", 0.85)
-
-    if ext["index"] and not ext["middle"] and not ext["ring"] and not ext["pinky"]:
-        return GestureResult("POINT", 0.78)
-
-    if ext["thumb"] and not ext["index"] and not ext["middle"] and not ext["ring"] and not ext["pinky"]:
-        v = _thumb_vertical_ratio(lm)
-        up_thr = float(profile.get("thumb_up_thr", 0.18))
-        down_thr = float(profile.get("thumb_down_thr", -0.18))
-        if v > up_thr:
-            return GestureResult("THUMBS_UP", 0.78)
-        if v < down_thr:
-            return GestureResult("THUMBS_DOWN", 0.78)
-
+def rule(v):
+    thumb, index, middle, ring, pinky = (x >= 0.72 for x in v[:5])
+    pinch, vertical = v[5:]
+    if pinch < 0.30 and middle and ring and pinky:
+        return "OK"
+    if thumb and not any((index, middle, ring, pinky)):
+        if vertical > 0.25:
+            return "THUMBS_UP"
+        if vertical < -0.25:
+            return "THUMBS_DOWN"
+    if not any((index, middle, ring, pinky)):
+        return "FIST"
+    if all((index, middle, ring, pinky)):
+        return "OPEN_PALM"
+    if index and middle and not ring and not pinky:
+        return "PEACE"
+    if index and pinky and not middle and not ring:
+        return "ILY" if thumb else "ROCK"
+    if thumb and pinky and not any((index, middle, ring)):
+        return "SHAKA"
+    if index and not any((middle, ring, pinky)):
+        return "POINT"
     return None
 
-def calibrate_update(profile: Dict, gesture: str, lm) -> Dict:
-    profile = dict(profile or {})
-    gesture = (gesture or "").upper()
 
-    if gesture == "OK":
-        pinch = _pinch_ratio(lm)
-        ema = float(profile.get("ok_pinch_ema", pinch))
-        ema = 0.85 * ema + 0.15 * pinch
-        profile["ok_pinch_ema"] = ema
-        profile["ok_pinch_thr"] = min(0.45, max(0.18, ema * 1.25))
+def distance(a, b, name):
+    weights = [1, 1, 1, 1, 1, 0.7 if name == "OK" else 0.15,
+               1 if name in ("THUMBS_UP", "THUMBS_DOWN") else 0]
+    return math.sqrt(sum(w*(x-y)**2 for x,y,w in zip(a,b,weights)) / sum(weights))
 
-    if gesture in ("THUMBS_UP", "THUMBS_DOWN"):
-        v = _thumb_vertical_ratio(lm)
-        ema = float(profile.get("thumb_v_ema", v))
-        ema = 0.85 * ema + 0.15 * v
-        profile["thumb_v_ema"] = ema
-        profile["thumb_up_thr"] = 0.18
-        profile["thumb_down_thr"] = -0.18
 
-    profile["y_bias"] = float(profile.get("y_bias", 0.0))
-    return profile
+def classify(lm, profile=None):
+    v = features(lm)
+    candidates = sorted((distance(v, p["vector"], name), name)
+                        for name, p in (profile or {}).items() if p["count"] >= 5)
+    if candidates and candidates[0][0] < 0.13:
+        d, name = candidates[0]
+        if len(candidates) == 1 or candidates[1][0] - d > 0.035:
+            return GestureResult(name, 0.85)
+    name = rule(v)
+    return GestureResult(name, 0.78) if name else None
+
+
+def calibrate_update(profile, gesture, lm):
+    result = dict(profile)
+    v = features(lm)
+    old = result.get(gesture)
+    count = min(100, (old["count"] + 1) if old else 1)
+    if old:
+        v = [a + (b-a)/count for a,b in zip(old["vector"], v)]
+    result[gesture] = {"vector": [round(x, 5) for x in v], "count": count}
+    return result
