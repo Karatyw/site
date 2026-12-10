@@ -5,10 +5,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && pip check \
-    && python -c "import cv2, mediapipe, numpy; assert hasattr(mediapipe, 'solutions')"
+RUN python -m pip install --no-cache-dir --upgrade "pip>=26.2" "setuptools>=84.1" \
+    && pip install --no-cache-dir -r requirements.txt && pip check \
+    && python -c "import cv2, mediapipe, numpy; assert hasattr(mediapipe.tasks.vision, 'HandLandmarker')"
 RUN useradd --create-home --uid 10001 appuser
 COPY --chown=appuser:appuser . .
+RUN python scripts/download_model.py && chown -R appuser:appuser /app/models
 USER appuser
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/api/health',timeout=3)"

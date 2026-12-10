@@ -39,10 +39,10 @@ jobs:
             -v "$PWD/backend/tests:/app/tests:ro" \
             -v "$PWD/backend/requirements-test.txt:/app/requirements-test.txt:ro" \
             gesture-backend sh -c 'pip install -r requirements-test.txt && python -m unittest discover -s tests -v'
-      - run: docker run --rm --user root gesture-backend sh -c 'pip install pip-audit && pip-audit'
       - name: Container smoke test
         run: |
           docker run -d --name gesture-smoke -p 8080:8080 gesture-backend
           trap 'docker logs gesture-smoke; docker rm -f gesture-smoke' EXIT
           curl --fail --retry 30 --retry-delay 2 --retry-connrefused http://localhost:8080/api/health
           curl --fail http://localhost:8080/api/gestures
+      - run: docker run --rm --user root gesture-backend sh -c 'pip install pip-audit && pip-audit'

@@ -1,9 +1,7 @@
-# MediaPipe Solutions API is retained by 0.10.21; newer releases remove it.
+# Tasks API avoids the legacy Solutions protobuf constraint.
 fastapi>=0.115.12,<1
 uvicorn>=0.34,<1
-mediapipe==0.10.21
-numpy==1.26.4
-opencv-contrib-python==4.11.0.86
-jax==0.4.38
-jaxlib==0.4.38
+mediapipe==0.10.35
+numpy>=2,<3
+opencv-contrib-python>=4.12,<5
 Pillow>=11.3,<14

@@ -34,12 +34,18 @@ cv2.setNumThreads(1)
 
 @asynccontextmanager
 async def lifespan(app):
-    model = mp.solutions.hands.Hands(
-        static_image_mode=True, max_num_hands=1, model_complexity=0,
-        min_detection_confidence=0.6,
+    model = mp.tasks.vision.HandLandmarker.create_from_options(
+        mp.tasks.vision.HandLandmarkerOptions(
+            base_options=mp.tasks.BaseOptions(
+                model_asset_path=str(Path(__file__).resolve().parent / "models" / "hand_landmarker.task")
+            ),
+            running_mode=mp.tasks.vision.RunningMode.IMAGE,
+            num_hands=1, min_hand_detection_confidence=0.6,
+            min_hand_presence_confidence=0.6,
+        )
     )
     try:
-        model.process(np.zeros((64, 64, 3), dtype=np.uint8))
+        model.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.zeros((64, 64, 3), dtype=np.uint8)))
         app.state.model = model
         app.state.slot = asyncio.Semaphore(1)
         app.state.active = 0
@@ -165,10 +171,10 @@ def landmarks(model, content):
             rgb = np.asarray(img.convert("RGB"))
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         raise HTTPException(400, "Invalid JPEG") from None
-    result = model.process(rgb)
-    if not result.multi_hand_landmarks:
+    result = model.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+    if not result.hand_landmarks:
         return None
-    return [(p.x * w / h, p.y) for p in result.multi_hand_landmarks[0].landmark]
+    return [(p.x * w / h, p.y) for p in result.hand_landmarks[0]]
 
 
 async def process(request, target=None):
