@@ -2,6 +2,25 @@ import "./style.css";
 
 const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
 const API = (p) => `${API_BASE}${p}`;
+const CALIBRATABLE = new Set(["OK", "THUMBS_UP", "THUMBS_DOWN"]);
+let session = 0;
+let pending = null;
+async function request(path, options = {}) {
+  const controller = new AbortController();
+  const parent = options.signal;
+  const abort = () => controller.abort();
+  if (parent?.aborted) abort();
+  parent?.addEventListener("abort", abort, {once:true});
+  const timer = setTimeout(abort, 12000);
+  try {
+    const r = await fetch(API(path), {...options, signal: controller.signal});
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", abort);
+  }
+}
 
 const SUPPORTED = [
   "OPEN_PALM",
@@ -127,7 +146,7 @@ function makeLayout(){
           <canvas id="canvas" class="canvas"></canvas>
 
           <div class="hint" id="status">
-            Нажми «Включить», разреши камеру, потом держи жест чуть-чуть.
+            При включении камеры отдельные JPEG-кадры отправляются на сервер для распознавания. Кадры не сохраняются приложением. Нажимая «Включить», ты разрешаешь эту обработку.
           </div>
         </div>
       </div>
@@ -151,7 +170,7 @@ function makeLayout(){
           </div>
 
           <div class="hint">
-            Если основная камера не включается, открой сайт по HTTPS и попробуй ещё раз.
+            Оценка уверенности приблизительная. Если основная камера не включается, открой сайт по HTTPS и попробуй ещё раз.
           </div>
 
           <div class="card" style="margin-top:12px;">
@@ -204,7 +223,7 @@ function makeLayout(){
         </div>
         <div class="progress"><div class="bar" id="bar"></div></div>
         <div class="footerNote">
-          После калибровки точность для этого жеста обычно лучше именно под твою руку.
+          Калибровка доступна для OK и жестов с большим пальцем. Оценка уверенности является эвристической.
         </div>
       </div>
     </div>
@@ -258,14 +277,18 @@ function renderHistory(){
 
 async function fetchGestures(){
   try{
-    const r = await fetch(API("/api/gestures"));
-    const data = await r.json();
+    const data = await request("/api/gestures");
     state.gestures = Array.isArray(data) ? data : [];
   } catch {
     state.gestures = [];
+    setStatus("Сервер недоступен. Проверьте подключение.");
   }
 }
 
+function safeImage(name, path) {
+  if (!SUPPORTED.includes(name) || ![`/images/${name}.png`, `/images/${name}.jpg`].includes(path)) return null;
+  return API(path);
+}
 function renderGallery(){
   const gal = document.getElementById("gallery");
   gal.innerHTML = "";
@@ -274,14 +297,14 @@ function renderGallery(){
     const info = byName.get(name) || { name, imageUrl: null };
     const wrap = document.createElement("div");
     wrap.className = "gCard";
-    const src = info.imageUrl ? API(info.imageUrl) : "";
+    const src = safeImage(name, info.imageUrl) || "";
     wrap.innerHTML = `
       <img class="gThumb" alt="${name}" src="${src}" />
       <div class="gBody">
         <div class="gName">${name}</div>
         <div class="gMeta">${friendly(name)}</div>
         <div class="gActions">
-          <button class="ghost" data-calib="${name}">Калибровать</button>
+          <button class="ghost" data-calib="${name}" ${CALIBRATABLE.has(name) ? "" : "disabled"}>Калибровать</button>
         </div>
       </div>
     `;
@@ -293,13 +316,13 @@ function renderGallery(){
 }
 
 function openCalib(target){
-  state.calibTarget = target || "OK";
+  state.calibTarget = CALIBRATABLE.has(target) ? target : "OK";
   const modal = document.getElementById("modal");
   modal.classList.add("show");
 
   const sel = document.getElementById("calibSel");
   sel.innerHTML = "";
-  for (const g of SUPPORTED){
+  for (const g of CALIBRATABLE){
     const opt = document.createElement("option");
     opt.value = g;
     opt.textContent = g;
@@ -310,11 +333,13 @@ function openCalib(target){
   sel.onchange = () => state.calibTarget = sel.value;
 }
 
-function closeCalib(){ document.getElementById("modal").classList.remove("show"); }
+function closeCalib(){ if (state.calibrating) pending?.abort(); document.getElementById("modal").classList.remove("show"); }
 
 function captureBlob(video, canvas){
-  const w = video.videoWidth || 1280;
-  const h = video.videoHeight || 720;
+  if (!video.videoWidth || !video.videoHeight) return Promise.resolve(null);
+  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+  const w = Math.max(1, Math.round(video.videoWidth * scale));
+  const h = Math.max(1, Math.round(video.videoHeight * scale));
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
@@ -333,13 +358,25 @@ async function startCamera(mode){
     }
   };
   const video = document.getElementById("video");
-  state.stream = await navigator.mediaDevices.getUserMedia(constraints);
-  video.srcObject = state.stream;
-  await video.play();
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("HTTPS required");
+  const current = session;
+  const stream = await navigator.mediaDevices.getUserMedia(constraints);
+  if (current !== session) { stream.getTracks().forEach(t=>t.stop()); throw new Error("Cancelled"); }
+  state.stream = stream;
+  video.srcObject = stream;
+  try { await video.play(); } catch (err) { stopCamera(); throw err; }
   setChip(`Камера: работает (${mode === "user" ? "фронтальная" : "основная"})`, "ok");
 }
 
 function stopCamera(){
+  session += 1;
+  pending?.abort();
+  pending = null;
+  state.busy = false;
+  state.calibrating = false;
+  stable = { last: null, same: 0, shown: null };
+  state.lastShown = null;
+  setResult(null, 0, null);
   if (state.loop){ clearInterval(state.loop); state.loop = null; }
   if (state.stream){
     state.stream.getTracks().forEach(t => t.stop());
@@ -366,65 +403,50 @@ function setResult(gesture, confidence, imageUrl){
   conf.textContent = confLabel(confidence);
   pill.textContent = `Показано: ${gesture || "—"}`;
 
-  const nextSrc = imageUrl ? API(imageUrl) : "";
+  const nextSrc = safeImage(gesture, imageUrl);
+  if (!nextSrc) { img.removeAttribute("src"); img.classList.remove("fade"); return; }
   if (gesture && nextSrc){
     if (img.getAttribute("src") !== nextSrc){
-      img.classList.add("fade");
-      setTimeout(() => {
-        img.setAttribute("src", nextSrc);
-        img.classList.remove("fade");
-      }, 160);
+      img.setAttribute("src", nextSrc);
     }
   }
 }
 
 let stable = { last: null, same: 0, shown: null };
 function stabilize(raw){
-  if (!raw) { stable.last = null; stable.same = 0; return null; }
+  if (!raw) { stable.last = null; stable.same = 0; stable.shown = null; return null; }
   if (raw === stable.last) stable.same += 1;
   else { stable.last = raw; stable.same = 1; }
-  if (stable.same >= 5) stable.shown = raw;
-  return stable.shown;
+  return stable.same >= 3 ? stable.shown = raw : null;
 }
 
 async function predictOnce(){
-  if (!state.stream || state.busy) return;
+  if (!state.stream || state.busy || state.calibrating) return;
   state.busy = true;
-  try{
-    const video = document.getElementById("video");
-    const canvas = document.getElementById("canvas");
-    const blob = await captureBlob(video, canvas);
-    if (!blob) return;
-
+  const current = session;
+  const controller = new AbortController();
+  pending = controller;
+  try {
+    const blob = await captureBlob(document.getElementById("video"), document.getElementById("canvas"));
+    if (!blob || current !== session) return;
     const fd = new FormData();
     fd.append("file", blob, "frame.jpg");
-
-    const r = await fetch(API("/api/predict"), {
-      method: "POST",
-      body: fd,
-      headers: { "X-Profile": JSON.stringify(state.profile || {}) }
-    });
-    const data = await r.json();
-
-    const rawG = data.gesture || null;
-    const stableG = stabilize(rawG);
-    const gesture = stableG || rawG;
-    const confidence = data.confidence || 0;
-    const imgUrl = data.imageUrl || null;
-
-    setResult(gesture, confidence, imgUrl);
-
-    if (gesture && gesture !== state.lastShown){
-      state.lastShown = gesture;
-      historyPush({
-        gesture,
-        note: friendly(gesture),
-        when: "только что",
-        kind: (confidence >= 0.80 ? "ok" : "warn")
-      });
+    const data = await request("/api/predict", {method:"POST", body:fd, headers:{"X-Profile":JSON.stringify(state.profile || {})}, signal:controller.signal});
+    if (current !== session || state.calibrating) return;
+    const raw = SUPPORTED.includes(data.gesture) ? data.gesture : null;
+    const gesture = stabilize(raw);
+    const confidence = gesture ? data.confidence : 0;
+    setResult(gesture, confidence, gesture ? data.imageUrl : null);
+    setStatus("Готово. Покажи жест рукой.");
+    if (gesture && gesture !== state.lastShown) {
+      historyPush({gesture, note:friendly(gesture), when:"только что", kind:confidence >= 0.80 ? "ok" : "warn"});
     }
-  } catch {}
-  finally { state.busy = false; }
+    state.lastShown = gesture;
+  } catch {
+    if (current === session && !controller.signal.aborted) setStatus("Сервер занят или недоступен. Повторяю запрос.");
+  } finally {
+    if (current === session && pending === controller) { pending = null; state.busy = false; }
+  }
 }
 
 async function startLoop(){
@@ -433,54 +455,51 @@ async function startLoop(){
 }
 
 async function doCalibrate(){
-  if (!state.stream || state.calibrating) return;
+  if (!state.stream || state.calibrating || state.busy) {
+    setStatus("Включи камеру и повтори калибровку.");
+    if (!state.stream || state.calibrating) return;
+  }
+  if (!CALIBRATABLE.has(state.calibTarget)) return;
+  pending?.abort();
   state.calibrating = true;
-
+  const current = session;
+  const controller = new AbortController();
+  pending = controller;
   const bar = document.getElementById("bar");
-  bar.style.width = "0%";
   const target = state.calibTarget;
-
-  const video = document.getElementById("video");
-  const canvas = document.getElementById("canvas");
-
-  const samples = 22;
-  let done = 0;
-
+  let accepted = 0;
+  let profile = {...state.profile};
+  bar.style.width = "0%";
   setStatus("Калибровка: держи жест спокойно.");
-
-  try{
-    while (done < samples){
-      const blob = await captureBlob(video, canvas);
+  try {
+    for (let attempt=0; attempt<60 && accepted<22; attempt++){
+      if (current !== session || controller.signal.aborted) return;
+      const blob = await captureBlob(document.getElementById("video"), document.getElementById("canvas"));
       if (!blob) break;
-
       const fd = new FormData();
       fd.append("file", blob, "frame.jpg");
-
-      const r = await fetch(API(`/api/calibrate?gesture=${encodeURIComponent(target)}`), {
-        method: "POST",
-        body: fd,
-        headers: { "X-Profile": JSON.stringify(state.profile || {}) }
-      });
-      const data = await r.json();
-      if (data && data.profile) saveProfile(data.profile);
-
-      done += 1;
-      const pct = Math.round((done / samples) * 100);
-      bar.style.width = `${pct}%`;
-
-      await new Promise(res => setTimeout(res, 120));
+      const data = await request(`/api/calibrate?gesture=${encodeURIComponent(target)}`, {method:"POST", body:fd, headers:{"X-Profile":JSON.stringify(profile)}, signal:controller.signal});
+      if (current !== session || controller.signal.aborted) return;
+      if (data.accepted && data.profile) { profile=data.profile; accepted++; }
+      bar.style.width = `${accepted/22*100}%`;
+      await new Promise(res => setTimeout(res, 220));
     }
-
-    setStatus("Калибровка завершена. Попробуй жест ещё раз.");
-    historyPush({ gesture: "КАЛИБРОВКА", note: `обновлено для ${target}`, when: "только что", kind: "ok" });
+    if (current !== session || controller.signal.aborted) return;
+    if (accepted !== 22) { setStatus("Недостаточно подходящих кадров. Повтори калибровку."); return; }
+    saveProfile(profile);
+    setStatus("Калибровка завершена.");
+    historyPush({gesture:"КАЛИБРОВКА", note:`обновлено для ${target}`, when:"только что", kind:"ok"});
   } catch {
-    setStatus("Калибровка не удалась. Попробуй ещё раз.");
+    if (current === session && !controller.signal.aborted) setStatus("Калибровка не удалась.");
   } finally {
-    state.calibrating = false;
+    if (current === session && pending === controller) {
+      pending=null; state.calibrating=false; state.busy=false;
+    }
   }
 }
 
 function resetProfile(){
+  if (state.calibrating) pending?.abort();
   saveProfile({});
   historyPush({ gesture: "СБРОС", note: "калибровка очищена", when: "только что", kind: "warn" });
 }
@@ -490,7 +509,7 @@ function scrubDigits(){
   let node;
   while ((node = walker.nextNode())){
     if (!node.nodeValue) continue;
-    node.nodeValue = node.nodeValue.replace(/[1-9]/g, "");
+    node.nodeValue = node.nodeValue.replace(/[0-9]/g, "");
   }
 }
 
@@ -542,6 +561,7 @@ async function init(){
     modeSel.disabled = true;
     try{
       await startCamera(state.mode);
+      await startLoop();
       setStatus("Готово. Покажи жест рукой.");
     } catch {
       setStatus("Не удалось переключить камеру.");
@@ -569,4 +589,5 @@ async function init(){
   scrubDigits();
 }
 
+window.addEventListener("pagehide", stopCamera);
 init();
