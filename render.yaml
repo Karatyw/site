@@ -1,12 +1,15 @@
 services:
   - type: web
     name: gesture-backend
-    env: docker
+    runtime: docker
     plan: free
-    autoDeploy: true
+    rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
     envVars:
       - key: PORT
-        value: 8080
+        value: "8080"
+      - key: CORS_ORIGINS
+        sync: false
